@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Read Mac power sensors directly; use --watch for one-second updates."""
+
+import argparse
+import collections
+import contextlib
+import ctypes
+import math
+import plistlib
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+
+def _call(iokit, connection, key, command, size=0):
+    # AppleSMC's 80-byte message layout: key, keyInfo, command, and payload.
+    # https://github.com/exelban/stats/blob/master/SMC/smc.swift
+    request = ctypes.create_string_buffer(80)
+    struct.pack_into("=I", request, 0, int.from_bytes(key.encode(), "big"))
+    struct.pack_into("=I", request, 28, size)
+    request[42] = command
+    response = ctypes.create_string_buffer(80)
+    length = ctypes.c_size_t(80)
+    result = iokit.IOConnectCallStructMethod(
+        connection, 2, request, 80, response, ctypes.byref(length)
+    )
+    if result or length.value != 80 or response.raw[40]:
+        raise RuntimeError(
+            f"Cannot read {key}: IOKit={result & 0xffffffff:#x}, "
+            f"SMC={response.raw[40]}"
+        )
+    return response.raw
+
+
+def _watts(iokit, connection, key):
+    info = _call(iokit, connection, key, 9)
+    size, data_type = struct.unpack_from("=II", info, 28)
+    if size != 4 or data_type != int.from_bytes(b"flt ", "big"):
+        raise RuntimeError(f"Unsupported sensor format for {key}")
+    value = struct.unpack_from("=f", _call(iokit, connection, key, 5, size), 48)[0]
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"Invalid power reading for {key}: {value}")
+    return value
+
+
+def _samples(details, watch):
+    if not details:
+        while True:
+            yield None
+            if not watch:
+                return
+            time.sleep(1)
+
+    command = [
+        "sudo", "/usr/bin/powermetrics", "--samplers", "cpu_power,gpu_power,ane_power",
+        "--format", "plist", "-b", "1", "-i", "1000", "-n", "-1" if watch else "1",
+    ]
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+        try:
+            document = bytearray()
+            for line in process.stdout:
+                document.extend(line.lstrip(b"\0"))
+                if line.strip() == b"</plist>":
+                    yield plistlib.loads(document)["processor"]
+                    document.clear()
+            if process.wait():
+                raise RuntimeError("powermetrics failed")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+
+
+def _print_reading(incoming, load, components, backlight, header):
+    labels = ["Input", "Load", "Net"]
+    values = [f"{incoming:.1f}W", f"{load:.1f}W", f"{incoming-load:+.1f}W"]
+    if components is not None:
+        labels += ["CPU", "GPU", "Neural", "Backlight"]
+        # powermetrics reports component estimates in milliwatts.
+        values += [f"{components[key + '_power']/1000:.2f}W" for key in ("cpu", "gpu", "ane")]
+        values += [f"{backlight:.1f}W"]
+    if header:
+        heading = "  ".join(f"{label:>9}" for label in labels)
+        if sys.stdout.isatty():
+            heading = f"\033[2m{heading}\033[0m"
+        print(heading)
+    cells = [f"{value:>9}" for value in values]
+    if sys.stdout.isatty():
+        color = 32 if incoming > load else 31 if incoming < load else 0
+        cells[2] = f"\033[{color}m{cells[2]}\033[0m"
+    print("  ".join(cells), flush=True)
+
+
+def _draw_charts(history):
+    columns, rows = shutil.get_terminal_size()
+    if columns < 60 or rows < len(history[-1]) + 2:
+        print("\033[H\033[JResize the terminal to fit the charts (60 columns minimum).", end="", flush=True)
+        return
+    width = min(60, columns - 39)
+    lines = [
+        f"{'Watts':<9} {'Now':>8}  {'':<{width}}  {'Low':>7} {'High':>7}",
+    ]
+    colors = {"Input": 36, "Load": 37, "CPU": 33, "GPU": 35, "Neural": 34, "Backlight": 33}
+    for label, current in history[-1].items():
+        values = [sample[label] for sample in history][-width:]
+        low, high = min(values), max(values)
+        spark = "".join(
+            "▁▂▃▄▅▆▇█"[round((value-low)/(high-low)*7) if high > low else 0]
+            for value in values
+        )
+        color = (32 if current >= 0 else 31) if label == "Net" else colors[label]
+        lines.append(
+            f"{label:<9} \033[{color}m{current:>8.2f}\033[0m  "
+            f"\033[{color}m{spark:>{width}}\033[0m  {low:>7.2f} {high:>7.2f}"
+        )
+    print("\033[H" + "\033[K\n".join(lines) + "\033[K\033[J", end="", flush=True)
+
+
+def _main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--watch", action="store_true", help="Refresh every second.")
+    parser.add_argument(
+        "--chart", action="store_true",
+        help="Show live charts of up to 60 samples (implies --watch).",
+    )
+    parser.add_argument(
+        "--details", action="store_true",
+        help="Include CPU, GPU, Neural Engine, and backlight power (requires sudo).",
+    )
+    args = parser.parse_args()
+    if args.chart:
+        if not sys.stdout.isatty():
+            parser.error("--chart requires a terminal; use --watch for plain text")
+        args.watch = True
+    iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
+    system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    port = ctypes.c_uint32
+    iokit.IOServiceMatching.argtypes = [ctypes.c_char_p]
+    iokit.IOServiceMatching.restype = ctypes.c_void_p
+    iokit.IOServiceGetMatchingService.argtypes = [port, ctypes.c_void_p]
+    iokit.IOServiceGetMatchingService.restype = port
+    iokit.IOServiceOpen.argtypes = [port, port, port, ctypes.POINTER(port)]
+    iokit.IOObjectRelease.argtypes = [port]
+    iokit.IOServiceClose.argtypes = [port]
+    iokit.IOConnectCallStructMethod.argtypes = [
+        port, port, ctypes.c_void_p, ctypes.c_size_t,
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+    ]
+    service = iokit.IOServiceGetMatchingService(0, iokit.IOServiceMatching(b"AppleSMC"))
+    if not service:
+        raise RuntimeError("AppleSMC is unavailable")
+    connection = port()
+    result = iokit.IOServiceOpen(
+        service, port.in_dll(system, "mach_task_self_"), 0, ctypes.byref(connection)
+    )
+    iokit.IOObjectRelease(service)
+    if result:
+        raise RuntimeError(f"Cannot open AppleSMC: {result & 0xffffffff:#x}")
+    history = collections.deque(maxlen=60)
+    chart_started = False
+    try:
+        with contextlib.closing(_samples(args.details, args.watch)) as samples:
+            header = True
+            for components in samples:
+                try:
+                    incoming = _watts(iokit, connection, "PDTR")
+                    load = _watts(iokit, connection, "PSTR")
+                    backlight = _watts(iokit, connection, "PDBR") if components is not None else None
+                except ValueError:
+                    if args.watch:
+                        continue
+                    raise
+                if args.chart:
+                    reading = {"Input": incoming, "Load": load, "Net": incoming-load}
+                    if components is not None:
+                        for label, key in (("CPU", "cpu"), ("GPU", "gpu"), ("Neural", "ane")):
+                            reading[label] = components[key + '_power']/1000
+                        reading["Backlight"] = backlight
+                    history.append(reading)
+                    if not chart_started:
+                        print("\033[?1049h\033[?25l", end="", flush=True)
+                        chart_started = True
+                    _draw_charts(history)
+                else:
+                    _print_reading(incoming, load, components, backlight, header)
+                header = False
+    finally:
+        if chart_started:
+            print("\033[?25h\033[?1049l", end="", flush=True)
+        iokit.IOServiceClose(connection)
+
+
+if __name__ == "__main__":
+    try:
+        _main()
+    except KeyboardInterrupt:
+        pass
+    except (OSError, RuntimeError, ValueError) as error:
+        sys.exit(f"power: {error}")

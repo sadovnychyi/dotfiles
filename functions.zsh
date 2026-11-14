@@ -211,3 +211,7 @@ function xopen() {
   emulate -L zsh
   xdg-open "$@" &>/dev/null &!
 }
+
+function power() {
+  ~/dotfiles/bin/power "$@"
+}
