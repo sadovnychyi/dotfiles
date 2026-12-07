@@ -54,3 +54,5 @@
 	diffFilter = diff-so-fancy --patch
 [rerere]
 	enabled = true
+[init]
+	defaultBranch = main
