@@ -11,6 +11,8 @@ build:
 	@ln -sfn "$(CURDIR)/.hushlogin" "$(HOME)/.hushlogin"
 	@ln -sfn "$(CURDIR)/.mackup.cfg" "$(HOME)/.mackup.cfg"
 	@ln -sfn "$(CURDIR)/nginx.conf" "$(HOMEBREW_PREFIX)/etc/nginx/nginx.conf"
+	@mkdir -p "$(HOME)/Library/LaunchAgents"
+	@ln -sfn "$(CURDIR)/launchd/local.prune.plist" "$(HOME)/Library/LaunchAgents/local.prune.plist"
 	@echo "Created symbolic links. Run 'exec zsh -l' to reload your shell."
 
 sync:
