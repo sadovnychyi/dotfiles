@@ -215,3 +215,28 @@ function xopen() {
 function power() {
   ~/dotfiles/bin/power "$@"
 }
+
+function agy() {
+  emulate -L zsh
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --) break ;;
+      --project|--project=*|--new-project|--remote-agent|--resume|--resume=*|--conversation|--conversation=*|-r|-h|--help)
+        command agy "$@"
+        return
+        ;;
+    esac
+  done
+  if (( $# > 0 )) && [[ $1 != -* ]]; then
+    case "$1" in
+      acp|agent|agents|changelog|conversations|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update|usage)
+        command agy "$@"
+        return
+        ;;
+    esac
+  fi
+  local root
+  root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  command agy --project "${root:t}" "$@"
+}
