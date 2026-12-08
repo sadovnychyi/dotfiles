@@ -12,8 +12,9 @@ if [ -n "${HOMEBREW_PREFIX:-}" ]; then
 fi
 export PATH
 
-# Non-interactive callers may terminate background hook processes when they exit.
-if [ ! -t 1 ]; then
+# Non-interactive callers (including PTY-backed ones like TERM=dumb or agent
+# runners) may terminate background hook processes when they exit.
+if [ ! -t 0 ] || [ ! -t 1 ] || [ "${TERM:-dumb}" = "dumb" ] || [ -n "${ANTIGRAVITY_SOURCE_METADATA:-}" ]; then
     unset LOLCOMMITS_FORK
 fi
 
