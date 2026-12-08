@@ -13,6 +13,8 @@ build:
 	@ln -sfn "$(CURDIR)/nginx.conf" "$(HOMEBREW_PREFIX)/etc/nginx/nginx.conf"
 	@mkdir -p "$(HOME)/Library/LaunchAgents"
 	@ln -sfn "$(CURDIR)/launchd/local.prune.plist" "$(HOME)/Library/LaunchAgents/local.prune.plist"
+	@mkdir -p "$(HOME)/.config/zed/themes"
+	@ln -sfn "$(CURDIR)/zed/themes/chromodynamics.json" "$(HOME)/.config/zed/themes/chromodynamics.json"
 	@echo "Created symbolic links. Run 'exec zsh -l' to reload your shell."
 
 sync:
