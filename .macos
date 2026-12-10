@@ -80,3 +80,17 @@ defaults write NSGlobalDomain NSAutomaticQuoteSubstitutionEnabled -bool false
 
 # Disable smart dashes as they’re annoying when typing code
 defaults write NSGlobalDomain NSAutomaticDashSubstitutionEnabled -bool false
+
+###############################################################################
+# Default applications                                                        #
+###############################################################################
+
+if command -v duti >/dev/null 2>&1; then
+  EDITOR_ID="dev.zed.Zed"
+  for uti in public.plain-text public.text public.source-code net.daringfireball.markdown; do
+    duti -s "$EDITOR_ID" "$uti" all
+  done
+  for ext in py js ts tsx jsx rs go svelte json yaml yml toml md mdx sh zsh bash css xml sql env txt; do
+    duti -s "$EDITOR_ID" ".$ext" all
+  done
+fi
