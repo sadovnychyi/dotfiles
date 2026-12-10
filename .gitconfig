@@ -50,9 +50,12 @@
 	program = /opt/homebrew/bin/gpg
 [pull]
 	ff = only
+	rebase = true
 [interactive]
 	diffFilter = diff-so-fancy --patch
 [rerere]
 	enabled = true
 [init]
 	defaultBranch = main
+[merge]
+	ff = only
