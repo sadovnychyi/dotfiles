@@ -31,11 +31,11 @@ trap 'rm -f "$temporary"' EXIT HUP INT TERM
 
 if [ -e "$hook" ]; then
     awk -v managed_begin="$begin" -v managed_end="$end" '
-        $0 == managed_begin || $0 ~ /^###[[:space:]]+lolcommits hook \(begin\) ###$/ {
+        $0 == managed_begin || $0 ~ /^###[[:space:]]+lolcommits hook \(begin\)[[:space:]]+###$/ {
             skip = 1
             next
         }
-        skip && ($0 == managed_end || $0 ~ /^###[[:space:]]+lolcommits hook \(end\) ###$/) {
+        skip && ($0 == managed_end || $0 ~ /^###[[:space:]]+lolcommits hook \(end\)[[:space:]]+###$/) {
             skip = 0
             next
         }
