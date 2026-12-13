@@ -4,7 +4,10 @@ Installs a `post-commit` hook with linked-worktree support. Captures are
 synchronous for non-interactive callers and retain the configured lolcommits
 behavior in a terminal.
 
-From this checkout, run:
+New repositories initialized or cloned with `.gitconfig` receive this hook
+automatically via `init.templateDir` (`git-template/hooks/post-commit`).
+
+To install or update the hook in an existing repository, run from this checkout:
 
 ```sh
 lolcommits/install

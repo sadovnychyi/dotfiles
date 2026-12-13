@@ -57,5 +57,6 @@
 	enabled = true
 [init]
 	defaultBranch = main
+	templateDir = ~/dotfiles/git-template
 [merge]
 	ff = only

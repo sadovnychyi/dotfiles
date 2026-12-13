@@ -1,0 +1,6 @@
+#!/bin/sh
+
+
+### managed lolcommits hook (begin) ###
+"$HOME/dotfiles/lolcommits/capture"
+### managed lolcommits hook (end) ###
