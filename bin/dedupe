@@ -47,7 +47,7 @@ for dir in "${HOME}"/*/; do
   dir="${dir%/}"
   [[ -d "$dir" && ! -L "$dir" ]] || continue
   case "${dir##*/}" in
-    Library|Applications|*"Google Drive"*) continue ;;
+    Library|Applications|go|*"Google Drive"*) continue ;;
   esac
   targets+=("$dir")
 done
