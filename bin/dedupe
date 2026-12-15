@@ -1,0 +1,75 @@
+#!/bin/bash
+set -euo pipefail
+
+export PATH="/opt/homebrew/bin:${PATH}"
+
+if ! command -v fclones >/dev/null 2>&1; then
+  printf 'dedupe: fclones not found in PATH\n' >&2
+  exit 1
+fi
+
+dry_run=0
+for arg in "$@"; do
+  case "$arg" in
+    -n|--dry-run) dry_run=1 ;;
+    -h|--help)
+      printf 'Usage: dedupe [--dry-run|-n]\n'
+      printf 'APFS copy-on-write deduplication for home and Library targets.\n'
+      exit 0
+      ;;
+    *)
+      printf 'dedupe: unknown argument: %s\n' "$arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
+LIBRARY_TARGETS=(
+  "${HOME}/Library/Application Support/Steam/steamapps"
+  "${HOME}/Library/Application Support/notproton"
+  "${HOME}/Library/Application Support/CrossOver"
+  "${HOME}/Library/Developer/CoreSimulator"
+)
+
+EXCLUDES=(
+  '**/.git/**'
+  '**/*.app/**'
+  '**/*.sqlite*'
+  '**/*.db'
+  '**/*.db-wal'
+  '**/*.db-shm'
+  '**/.DS_Store'
+)
+
+targets=()
+
+for dir in "${HOME}"/*/; do
+  dir="${dir%/}"
+  [[ -d "$dir" && ! -L "$dir" ]] || continue
+  case "${dir##*/}" in
+    Library|Applications|*"Google Drive"*) continue ;;
+  esac
+  targets+=("$dir")
+done
+
+for dir in "${LIBRARY_TARGETS[@]}"; do
+  [[ -d "$dir" ]] && targets+=("$dir")
+done
+
+if (( ${#targets[@]} == 0 )); then
+  printf 'dedupe: no target directories found\n' >&2
+  exit 0
+fi
+
+group_args=(-A --min 16K)
+for pattern in "${EXCLUDES[@]}"; do
+  group_args+=(--exclude "$pattern")
+done
+
+if (( dry_run )); then
+  fclones group "${group_args[@]}" "${targets[@]}" \
+    | fclones dedupe --dry-run >/dev/null
+else
+  fclones group "${group_args[@]}" "${targets[@]}" \
+    | fclones dedupe
+fi
